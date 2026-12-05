@@ -31,7 +31,7 @@ Applications of RL include robotic manipulation, LLM fine-tuning, financial port
 | [Deep Dyna-Q](#deep-dyna-q) | Dyna (Model-Based + Model-Free) | Learns a world model from real transitions, then generates simulated experience to accelerate Q-network training via Dyna-style planning | Sample-efficient learning; environments where real interactions are expensive | World model errors compound during planning; sensitive to model accuracy |
 | [World Model Trainer](#world-model-trainer) | Model Learning | Collects experience via a given policy and trains a world model to predict next states, rewards, and terminal signals from (state, action) pairs | Pre-training a world model before using it in planning agents (e.g. Deep Dyna-Q, Monte Carlo Search) | Does not learn a policy itself; world model quality depends on coverage of the exploration policy |
 | [Monte Carlo Search](#monte-carlo-search) | Forward Search | Vectorized forward search that evaluates each action by averaging discounted returns from multiple stochastic rollouts through a learned world model, running all rollouts in parallel via batched tensor operations | Action selection in model-based RL; not a standalone algorithm but a planning subroutine that can be used by model-based agents | Accuracy depends on world model quality; computationally expensive with large action spaces or deep rollouts |
-| Monte Carlo Tree Search | Forward Search | *Next release* | *Next release* | *Next release* |
+| [Monte Carlo Tree Search](#monte-carlo-tree-search) | Forward Search | Builds a search tree incrementally via selection, expansion, rollout, and backpropagation; handles stochastic environments by branching action edges into multiple child states keyed by state hash | Stochastic environments where the same action can produce different outcomes; deeper look-ahead than flat Monte Carlo rollouts | Tree growth is memory-intensive; rollout quality depends on world model accuracy; computational cost scales with budget and depth |
 
 ---
 
@@ -62,6 +62,7 @@ Applications of RL include robotic manipulation, LLM fine-tuning, financial port
 10. [Deep Dyna-Q](#deep-dyna-q)
 11. [World Model Trainer](#world-model-trainer)
 12. [Monte Carlo Search](#monte-carlo-search)
+13. [Monte Carlo Tree Search](#monte-carlo-tree-search)
 
 ---
 
@@ -773,6 +774,65 @@ action_values = mc_search.plan(
     depth=8,
     budget=30,
     gamma=0.99,
+)
+best_action = torch.argmax(action_values).item()
+```
+
+---
+
+## Monte Carlo Tree Search
+
+Monte Carlo Tree Search (MCTS) extends Monte Carlo Search by building a persistent search tree that accumulates statistics across simulations rather than discarding each rollout. This implementation is designed for stochastic environments — each action edge maintains a dictionary of observed next-state outcomes keyed by state hash, so when the world model produces a different next state the tree branches into a separate child node rather than collapsing into an existing one.
+
+Each simulation runs four phases:
+
+1. **Selection** — walk down the tree using a tree policy (default UCB with Q-value normalization) until reaching an untried action or an unseen next-state outcome.
+2. **Expansion** — query the world model for the transition and attach a new child node to the tree.
+3. **Rollout** — estimate the new node's value via a random simulation delegated to `MonteCarloSearch`.
+4. **Backpropagation** — propagate the discounted return back up the traversed path, updating each action's running average Q-value.
+
+The tree policy uses Upper Confidence Bound (UCB1) with min-max Q-value normalization to [0, 1], ensuring the exploration bonus remains meaningful regardless of reward scale. Untried actions always receive infinite UCB and are selected first.
+
+Like Monte Carlo Search, MCTS is not a standalone RL algorithm — it is a planning subroutine that requires a pre-trained world model. Terminal states are handled throughout the pipeline: selection stops at terminal nodes, expansion sets reward to zero for terminal children, and rollout skips simulation for terminal states.
+
+**`MonteCarloTreeSearch(policy, model, world_model_interpreter, tree_policy)`**
+
+| Argument                  | Type                    | Default | Description                                                        |
+|---------------------------|-------------------------|---------|--------------------------------------------------------------------|
+| `policy`                  | `Callable`              |         | Rollout policy mapping state tensors to actions                    |
+| `model`                   | `nn.Module`             |         | Learned world model predicting (next_state, reward, terminal)      |
+| `world_model_interpreter` | `WorldModelInterpreter` |         | Parses world model output into state, reward, and terminal signals |
+| `tree_policy`             | `Callable`              | `UCB`   | Tree policy that selects an action given a `StateNode`             |
+
+**`plan(state, actions, depth, budget, gamma, format_state)`**
+
+| Argument       | Type               | Default | Description                                              |
+|----------------|--------------------|---------|----------------------------------------------------------|
+| `state`        | `Tensor`           |         | Current state to plan from                               |
+| `actions`      | `spaces.Discrete`  |         | Discrete action space to search over                     |
+| `depth`        | `int`              |         | Maximum rollout depth per simulation                     |
+| `budget`       | `int`              |         | Number of simulations to run                             |
+| `gamma`        | `float`            | `1`     | Discount factor for future rewards (0 < gamma <= 1)      |
+| `format_state` | `Callable`         | `None`  | Optional formatter for human-readable state display      |
+
+**Examples**
+
+```python
+import torch
+import torch.nn.functional as F
+from samsara_rl.search.monte_carlo_tree_search.monte_carlo_tree_search import MonteCarloTreeSearch
+
+# Assumes a trained world model and interpreter (see Deep Dyna-Q for world model details)
+mcts = MonteCarloTreeSearch(rollout_policy, trained_world_model, interpreter)
+
+state = F.one_hot(torch.tensor(current_state), num_classes=16).to(dtype=torch.float32)
+action_values = mcts.plan(
+    state=state,
+    actions=env.action_space,
+    depth=8,
+    budget=50,
+    gamma=0.99,
+    format_state=lambda s: str(torch.argmax(s).item()),
 )
 best_action = torch.argmax(action_values).item()
 ```
