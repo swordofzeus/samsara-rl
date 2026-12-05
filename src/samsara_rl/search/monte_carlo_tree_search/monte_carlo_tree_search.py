@@ -1,21 +1,21 @@
-from samsara_rl.search.monte_carlo_search import MonteCarloSearch
-from samsara_rl.search.policy.ucb import UCB
-from samsara_rl.search.search import Search
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, cast
+
+import gymnasium
+import torch
+import torch.nn.functional as F
 
 from samsara_rl.functions.neural_networks.world_model_interpreter import (
     WorldModelInterpreter,
 )
+from samsara_rl.search.monte_carlo_search import MonteCarloSearch
 from samsara_rl.search.monte_carlo_tree_search.nodes import (
     StateNode,
     TreeConfig,
 )
-
-from typing import Any
-from collections.abc import Callable
-import torch
-import gymnasium
-from dataclasses import dataclass
-import torch.nn.functional as F
+from samsara_rl.search.policy.ucb import UCB
+from samsara_rl.search.search import Search
 
 
 @dataclass
@@ -84,14 +84,10 @@ class MonteCarloTreeSearch(Search):
         tree_policy: Callable[[StateNode], int] | None = None,
     ) -> None:
         super().__init__(policy, model, world_model_interpreter)
-        self.tree_policy = UCB() if not tree_policy else tree_policy
-        self.mc_search = MonteCarloSearch(
-            self.policy, self.model, self.world_model_interpreter
-        )
+        self.tree_policy = tree_policy if tree_policy else UCB()
+        self.mc_search = MonteCarloSearch(self.policy, self.model, self.world_model_interpreter)
 
-    def sample_environment(
-        self, state_node: StateNode, action: int
-    ) -> tuple[float, torch.Tensor, bool]:
+    def sample_environment(self, state_node: StateNode, action: int) -> tuple[float, torch.Tensor, bool]:
         """Query the world model for a single (state, action) transition.
 
         Args:
@@ -101,18 +97,14 @@ class MonteCarloTreeSearch(Search):
         Returns:
             A tuple of (reward, next_state, terminal).
         """
-        action_encoded = F.one_hot(
-            torch.tensor(action), num_classes=len(state_node.action_values)
-        )
+        action_encoded = F.one_hot(torch.tensor(action), num_classes=len(state_node.action_values))
         state_action_encoded = torch.hstack((state_node.state, action_encoded))
         output = self.model(state_action_encoded.unsqueeze(0))
         _, reward, terminal_logits = self.world_model_interpreter.parse(output)
-        next_state = self.world_model_interpreter.predicted_next_state(output).squeeze(
-            0
-        )
-        terminal = self.world_model_interpreter.is_terminal(terminal_logits).any().item()
+        next_state = self.world_model_interpreter.predicted_next_state(output).squeeze(0)
+        terminal = bool(self.world_model_interpreter.is_terminal(terminal_logits).any().item())
 
-        return reward.squeeze().item(), next_state, terminal
+        return float(reward.squeeze().item()), next_state, terminal
 
     def selection(
         self, state_node: StateNode, trajectory: list[Transition] | None = None
@@ -131,7 +123,7 @@ class MonteCarloTreeSearch(Search):
             is the new ``StateNode`` to expand, or ``None`` if the action
             is untried.
         """
-        trajectory = [] if not trajectory else trajectory
+        trajectory = trajectory if trajectory else []
         selected_state = None
 
         if state_node.terminal:
@@ -140,14 +132,10 @@ class MonteCarloTreeSearch(Search):
         next_action = self.tree_policy(state_node)
 
         if state_node.is_new_action(next_action):
-            trajectory.append(
-                Transition(state_node, action=next_action, reward=None, terminal=None)
-            )
+            trajectory.append(Transition(state_node, action=next_action, reward=None, terminal=None))
             return trajectory, selected_state
 
-        reward, next_state, terminal = self.sample_environment(
-            state_node, action=next_action
-        )
+        reward, next_state, terminal = self.sample_environment(state_node, action=next_action)
 
         trajectory.append(
             Transition(
@@ -159,19 +147,13 @@ class MonteCarloTreeSearch(Search):
         )
 
         if not state_node.has_seen(next_action, next_state) or terminal:
-            selected_state = StateNode(
-                next_state, config=state_node.config, terminal=terminal
-            )
+            selected_state = StateNode(next_state, config=state_node.config, terminal=terminal)
             return trajectory, selected_state
 
         selected_state = state_node.get_seen_state(next_action, next_state)
-        return self.selection(
-            selected_state, trajectory=trajectory
-        )  # already visited state, recurse
+        return self.selection(selected_state, trajectory=trajectory)  # already visited state, recurse
 
-    def expand(
-        self, trajectory: list[Transition], selected_state: StateNode | None
-    ) -> list[Transition]:
+    def expand(self, trajectory: list[Transition], selected_state: StateNode | None) -> list[Transition]:
         """Expand the tree by adding a new child node.
 
         If selection returned an untried action (``selected_state`` is
@@ -194,15 +176,11 @@ class MonteCarloTreeSearch(Search):
             trajectory[-1].reward = 0
             return trajectory
 
+        selected_action = cast(int, selected_action)
         if not selected_state:
-
-            reward, next_state, terminal = self.sample_environment(
-                curr_state_node, selected_action
-            )
+            reward, next_state, terminal = self.sample_environment(curr_state_node, selected_action)
             trajectory[-1].reward = reward
-            selected_state = StateNode(
-                next_state, config=curr_state_node.config, terminal=terminal
-            )
+            selected_state = StateNode(next_state, config=curr_state_node.config, terminal=terminal)
 
         next_state_node = curr_state_node.add_child(
             action=selected_action,
@@ -230,9 +208,9 @@ class MonteCarloTreeSearch(Search):
             gamma: Discount factor.
             trajectory: The full trajectory from selection + expansion.
         """
-        cum_reward = 0
+        cum_reward: float = 0.0
         for step in trajectory[::-1]:
-            cum_reward = step.reward + gamma * cum_reward
+            cum_reward = cast(float, step.reward) + gamma * cum_reward
             state = step.state_node
             if step.action is not None:
                 state.update_action(step.action, cum_reward)
@@ -259,7 +237,7 @@ class MonteCarloTreeSearch(Search):
         reward = trajectory[-1].reward
 
         if not trajectory[-1].state_node.terminal:
-            child_action = torch.randint(0, actions.n, (1,))
+            child_action = torch.randint(0, int(actions.n), (1,))
             rollout = self.mc_search.plan(
                 trajectory[-1].state_node.state,
                 actions,
@@ -282,9 +260,7 @@ class MonteCarloTreeSearch(Search):
         """
         trajectory, selected_state = self.selection(root)
         expanded_trajectory = self.expand(trajectory, selected_state)
-        self.rollout(
-            expanded_trajectory, actions=root.config.actions, depth=depth, gamma=gamma
-        )
+        self.rollout(expanded_trajectory, actions=root.config.actions, depth=depth, gamma=gamma)
         self.backpropagate(gamma, trajectory)
 
     def plan(

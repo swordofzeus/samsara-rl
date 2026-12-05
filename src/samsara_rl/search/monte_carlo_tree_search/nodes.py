@@ -7,11 +7,11 @@ the shared ``TreeConfig`` that holds tree-wide settings.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from collections.abc import Callable
+from dataclasses import dataclass, field
 
-import torch
 import gymnasium
+import torch
 
 
 @dataclass
@@ -26,7 +26,7 @@ class TreeConfig:
     """
 
     actions: gymnasium.spaces.Discrete
-    format_state: Callable[[torch.Tensor], str] = field(default=None)
+    format_state: Callable[[torch.Tensor], str] | None = field(default=None)
 
     def __post_init__(self) -> None:
         if self.format_state is None:
@@ -92,9 +92,7 @@ class StateNode:
 
     def __init__(self, state: torch.Tensor, config: TreeConfig, terminal: bool = False) -> None:
         self.config: TreeConfig = config
-        self.action_values: list[ActionNode] = [
-            ActionNode(action) for action in range(config.actions.n)
-        ]
+        self.action_values: list[ActionNode] = [ActionNode(action) for action in range(int(config.actions.n))]
         self.state: torch.Tensor = state
         self.terminal: bool = terminal
 
@@ -104,7 +102,10 @@ class StateNode:
 
     def __repr__(self) -> str:
         """Return a human-readable representation using the tree's formatter."""
-        return self.config.format_state(self.state)
+        fmt = self.config.format_state
+        if fmt is None:
+            return str(self.state)
+        return fmt(self.state)
 
     def is_new_action(self, action: int) -> bool:
         """Check whether an action has never been tried from this node.
@@ -200,10 +201,9 @@ class StateNode:
         """
         prefix = "\t" * depth
         fmt = self.config.format_state
-        print(f"{prefix}state: {fmt(self.state)}")
+        state_str = fmt(self.state) if fmt is not None else str(self.state)
+        print(f"{prefix}state: {state_str}")
         for action_node in self.action_values:
             for _, state_node in action_node.next_states.items():
-                print(
-                    f"{prefix}\t action={action_node.action} Q={action_node.value} N={action_node.count}"
-                )
+                print(f"{prefix}\t action={action_node.action} Q={action_node.value} N={action_node.count}")
                 state_node.print(depth + 2)

@@ -1,6 +1,8 @@
-from samsara_rl.search.monte_carlo_tree_search import StateNode
 import math
+
 import torch
+
+from samsara_rl.search.monte_carlo_tree_search import StateNode
 
 
 class UCB:
@@ -49,22 +51,14 @@ class UCB:
         Returns:
             The integer action index with the highest UCB score.
         """
-        action_counts = torch.tensor(
-            [x.count for x in s.action_values], requires_grad=False
-        )
-        action_values = torch.tensor(
-            [x.value for x in s.action_values], requires_grad=False
-        )
+        action_counts = torch.tensor([x.count for x in s.action_values], requires_grad=False)
+        action_values = torch.tensor([x.value for x in s.action_values], requires_grad=False)
         total_state_visit = torch.sum(action_counts)
-        total_state_visit_tensor = torch.full(
-            (action_values.shape[0],), torch.log(total_state_visit)
-        )
+        total_state_visit_tensor = torch.full((action_values.shape[0],), torch.log(total_state_visit).item())
         action_values = self.normalize(action_values=action_values)
         ucb = torch.where(
             action_counts == 0,
             torch.tensor(math.inf),
-            action_values
-            + self.explore_bonus
-            * torch.sqrt(torch.divide(total_state_visit_tensor, action_counts)),
+            action_values + self.explore_bonus * torch.sqrt(torch.divide(total_state_visit_tensor, action_counts)),
         )
-        return torch.argmax(ucb).item()
+        return int(torch.argmax(ucb).item())
