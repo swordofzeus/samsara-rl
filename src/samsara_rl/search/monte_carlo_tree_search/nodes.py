@@ -97,8 +97,8 @@ class StateNode:
         self.terminal: bool = terminal
 
     def __str__(self) -> str:
-        """Return a hash string of the state tensor for dictionary keying."""
-        return str(torch.hash_tensor(self.state))
+        """Return a byte-level key of the state tensor for dictionary keying."""
+        return self.state.numpy().tobytes().hex()
 
     def __repr__(self) -> str:
         """Return a human-readable representation using the tree's formatter."""
@@ -121,13 +121,16 @@ class StateNode:
     def _state_key(self, state: torch.Tensor) -> str:
         """Compute a hashable key for a state tensor.
 
+        Uses raw byte representation to preserve element ordering,
+        avoiding hash collisions from order-insensitive reductions.
+
         Args:
             state: The state tensor to hash.
 
         Returns:
-            String representation of the tensor hash.
+            Hex-encoded byte string of the tensor data.
         """
-        return str(torch.hash_tensor(state))
+        return state.numpy().tobytes().hex()
 
     def has_seen(self, action: int, next_state: torch.Tensor) -> bool:
         """Check whether a next-state outcome has been observed for an action.
@@ -190,8 +193,7 @@ class StateNode:
         Returns:
             The canonical ``StateNode`` for this outcome.
         """
-        self.get_action(action).add_next_state(next_state)
-        return next_state
+        return self.get_action(action).add_next_state(next_state)
 
     def print(self, depth: int = 0) -> None:
         """Print the subtree rooted at this node for debugging.
