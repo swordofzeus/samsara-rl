@@ -98,7 +98,7 @@ class StateNode:
 
     def __str__(self) -> str:
         """Return a byte-level key of the state tensor for dictionary keying."""
-        return self.state.numpy().tobytes().hex()
+        return self.state.detach().cpu().numpy().tobytes().hex()
 
     def __repr__(self) -> str:
         """Return a human-readable representation using the tree's formatter."""
@@ -130,7 +130,7 @@ class StateNode:
         Returns:
             Hex-encoded byte string of the tensor data.
         """
-        return state.numpy().tobytes().hex()
+        return state.detach().cpu().numpy().tobytes().hex()
 
     def has_seen(self, action: int, next_state: torch.Tensor) -> bool:
         """Check whether a next-state outcome has been observed for an action.

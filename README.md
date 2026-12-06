@@ -32,6 +32,7 @@ Applications of RL include robotic manipulation, LLM fine-tuning, financial port
 | [World Model Trainer](#world-model-trainer) | Model Learning | Collects experience via a given policy and trains a world model to predict next states, rewards, and terminal signals from (state, action) pairs | Pre-training a world model before using it in planning agents (e.g. Deep Dyna-Q, Monte Carlo Search) | Does not learn a policy itself; world model quality depends on coverage of the exploration policy |
 | [Monte Carlo Search](#monte-carlo-search) | Forward Search | Vectorized forward search that evaluates each action by averaging discounted returns from multiple stochastic rollouts through a learned world model, running all rollouts in parallel via batched tensor operations | Action selection in model-based RL; not a standalone algorithm but a planning subroutine that can be used by model-based agents | Accuracy depends on world model quality; computationally expensive with large action spaces or deep rollouts |
 | [Monte Carlo Tree Search](#monte-carlo-tree-search) | Forward Search | Builds a search tree incrementally via selection, expansion, rollout, and backpropagation; supports both deterministic and stochastic environments by branching action edges into multiple child states when the world model produces different outcomes | Deeper look-ahead than flat Monte Carlo rollouts; composable tree policy (default UCB, swappable via callable interface) | Tree growth is memory-intensive; rollout quality depends on world model accuracy; computational cost scales with budget and depth |
+| Neural Monte Carlo Tree Search | *Next Release* | *Next Release* | *Next Release* | *Next Release* |
 
 ---
 
@@ -784,6 +785,8 @@ best_action = torch.argmax(action_values).item()
 
 Monte Carlo Tree Search (MCTS) extends Monte Carlo Search by building a persistent search tree that accumulates statistics across simulations rather than discarding each rollout. The tree supports both deterministic and stochastic environments — each action edge maintains a dictionary of observed next-state outcomes keyed by state bytes, so when the world model produces a different next state the tree branches into a separate child node rather than collapsing into an existing one. In deterministic environments each action leads to exactly one child; in stochastic environments the same action can branch into multiple children, and the action's Q-value naturally converges to the correct expectation over outcomes via the incremental mean update.
 
+> **Note:** This MCTS implementation operates over **discrete action spaces** only (`gymnasium.spaces.Discrete`). It does not support continuous action spaces and does not perform any discretization. "Stochastic" here refers to environment stochasticity (the same action producing different outcomes), not continuous control.
+
 Whether the tree actually branches depends on the supplied world model and interpreter. If the interpreter takes argmax of the model's output (deterministic), the same (state, action) pair always produces the same next state and the tree behaves like standard MCTS. If the interpreter samples from the model's predicted distribution (stochastic), repeated calls can produce different outcomes and the tree branches accordingly.
 
 Each simulation runs four phases:
@@ -801,7 +804,7 @@ The tree policy controls action selection during the selection phase — it deci
 
 The default tree policy is **Upper Confidence Bound (UCB1)**, which balances exploitation (choosing actions with high estimated value) against exploration (choosing actions that have been tried fewer times). For each action *a* at a node with total visit count *N*, UCB1 computes:
 
-UCB(a) = Q_norm(a) + c * sqrt(ln(N) / n(a))
+$$\text{UCB}(a) = \bar{Q}_{\text{norm}}(a) + c \sqrt{\frac{\ln N}{n(a)}}$$
 
 The first term is the **exploitation** component — the normalised Q-value of the action. The second term is the **exploration bonus** — it grows when an action has been selected fewer times relative to the total visits at that node. The constant *c* (default √2) controls the trade-off: higher *c* favours exploration, lower *c* favours exploitation.
 
