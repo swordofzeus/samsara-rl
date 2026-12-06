@@ -265,7 +265,7 @@ class MonteCarloTreeSearch(Search):
         trajectory, selected_state = self.selection(root)
         expanded_trajectory = self.expand(trajectory, selected_state)
         self.rollout(expanded_trajectory, actions=root.config.actions, depth=depth, gamma=gamma)
-        self.backpropagate(gamma, trajectory)
+        self.backpropagate(gamma, expanded_trajectory)
 
     def plan(
         self,
