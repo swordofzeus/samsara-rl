@@ -31,7 +31,8 @@ Applications of RL include robotic manipulation, LLM fine-tuning, financial port
 | [Deep Dyna-Q](#deep-dyna-q) | Dyna (Model-Based + Model-Free) | Learns a world model from real transitions, then generates simulated experience to accelerate Q-network training via Dyna-style planning | Sample-efficient learning; environments where real interactions are expensive | World model errors compound during planning; sensitive to model accuracy |
 | [World Model Trainer](#world-model-trainer) | Model Learning | Collects experience via a given policy and trains a world model to predict next states, rewards, and terminal signals from (state, action) pairs | Pre-training a world model before using it in planning agents (e.g. Deep Dyna-Q, Monte Carlo Search) | Does not learn a policy itself; world model quality depends on coverage of the exploration policy |
 | [Monte Carlo Search](#monte-carlo-search) | Forward Search | Vectorized forward search that evaluates each action by averaging discounted returns from multiple stochastic rollouts through a learned world model, running all rollouts in parallel via batched tensor operations | Action selection in model-based RL; not a standalone algorithm but a planning subroutine that can be used by model-based agents | Accuracy depends on world model quality; computationally expensive with large action spaces or deep rollouts |
-| Monte Carlo Tree Search | Forward Search | *Next release* | *Next release* | *Next release* |
+| [Monte Carlo Tree Search](#monte-carlo-tree-search) | Forward Search | Builds a search tree incrementally via selection, expansion, rollout, and backpropagation; supports both deterministic and stochastic environments by branching action edges into multiple child states when the world model produces different outcomes | Deeper look-ahead than flat Monte Carlo rollouts; composable tree policy (default UCB, swappable via callable interface) | Tree growth is memory-intensive; rollout quality depends on world model accuracy; computational cost scales with budget and depth |
+| Neural Monte Carlo Tree Search | *Next Release* | *Next Release* | *Next Release* | *Next Release* |
 
 ---
 
@@ -62,6 +63,7 @@ Applications of RL include robotic manipulation, LLM fine-tuning, financial port
 10. [Deep Dyna-Q](#deep-dyna-q)
 11. [World Model Trainer](#world-model-trainer)
 12. [Monte Carlo Search](#monte-carlo-search)
+13. [Monte Carlo Tree Search](#monte-carlo-tree-search)
 
 ---
 
@@ -773,6 +775,81 @@ action_values = mc_search.plan(
     depth=8,
     budget=30,
     gamma=0.99,
+)
+best_action = torch.argmax(action_values).item()
+```
+
+---
+
+## Monte Carlo Tree Search
+
+Monte Carlo Tree Search (MCTS) extends Monte Carlo Search by building a persistent search tree that accumulates statistics across simulations rather than discarding each rollout. The tree supports both deterministic and stochastic environments — each action edge maintains a dictionary of observed next-state outcomes keyed by state bytes, so when the world model produces a different next state the tree branches into a separate child node rather than collapsing into an existing one. In deterministic environments each action leads to exactly one child; in stochastic environments the same action can branch into multiple children, and the action's Q-value naturally converges to the correct expectation over outcomes via the incremental mean update.
+
+> **Note:** This MCTS implementation operates over **discrete action spaces** only (`gymnasium.spaces.Discrete`). It does not support continuous action spaces and does not perform any discretization. "Stochastic" here refers to environment stochasticity (the same action producing different outcomes), not continuous control.
+
+Whether the tree actually branches depends on the supplied world model and interpreter. If the interpreter takes argmax of the model's output (deterministic), the same (state, action) pair always produces the same next state and the tree behaves like standard MCTS. If the interpreter samples from the model's predicted distribution (stochastic), repeated calls can produce different outcomes and the tree branches accordingly.
+
+Each simulation runs four phases:
+
+1. **Selection** — walk down the tree using a tree policy until reaching an untried action or an unseen next-state outcome.
+2. **Expansion** — query the world model for the transition and attach a new child node to the tree.
+3. **Rollout** — estimate the new node's value by sampling an action from the rollout policy and delegating simulation to `MonteCarloSearch`.
+4. **Backpropagation** — propagate the discounted return back up the traversed path, updating each action's running average Q-value.
+
+Like Monte Carlo Search, MCTS is not a standalone RL algorithm — it is a planning subroutine that requires a pre-trained world model. Terminal states are handled throughout the pipeline: selection stops at terminal nodes, expansion sets reward to zero for terminal children, and rollout skips simulation for terminal states.
+
+### Tree Policy
+
+The tree policy controls action selection during the selection phase — it decides which branch to follow at each node in the tree. The `tree_policy` argument accepts any callable with the signature `(StateNode) -> int`, where the return value is the integer action index to take. This makes it straightforward to swap in alternative selection strategies (e.g. Thompson Sampling, ε-greedy tree selection) without modifying the search algorithm.
+
+The default tree policy is **Upper Confidence Bound (UCB1)**, which balances exploitation (choosing actions with high estimated value) against exploration (choosing actions that have been tried fewer times). For each action *a* at a node with total visit count *N*, UCB1 computes:
+
+$$\text{UCB}(a) = \bar{Q}_{\text{norm}}(a) + c \sqrt{\frac{\ln N}{n(a)}}$$
+
+The first term is the **exploitation** component — the normalised Q-value of the action. The second term is the **exploration bonus** — it grows when an action has been selected fewer times relative to the total visits at that node. The constant *c* (default √2) controls the trade-off: higher *c* favours exploration, lower *c* favours exploitation.
+
+Q-values are normalised to [0, 1] using min-max scaling per node before computing UCB. Without normalisation, the exploration bonus can become negligible when raw Q-values are large, causing the search to exploit a single action almost exclusively. Normalisation ensures the exploration term remains meaningful regardless of reward scale. When all Q-values are equal, normalisation is skipped to avoid division by zero.
+
+Untried actions (visit count = 0) receive infinite UCB and are always selected first, guaranteeing every action is tried at least once before the tree policy begins trading off exploitation and exploration.
+
+**`MonteCarloTreeSearch(policy, model, world_model_interpreter, tree_policy)`**
+
+| Argument                  | Type                    | Default | Description                                                        |
+|---------------------------|-------------------------|---------|--------------------------------------------------------------------|
+| `policy`                  | `Callable`              |         | Rollout policy mapping state tensors to actions                    |
+| `model`                   | `nn.Module`             |         | Learned world model predicting (next_state, reward, terminal)      |
+| `world_model_interpreter` | `WorldModelInterpreter` |         | Parses world model output into state, reward, and terminal signals |
+| `tree_policy`             | `Callable[[StateNode], int]` | `UCB`   | Tree policy: given a `StateNode`, returns an integer action index. Any callable matching this signature can replace UCB |
+
+**`plan(state, actions, depth, budget, gamma, format_state)`**
+
+| Argument       | Type               | Default | Description                                              |
+|----------------|--------------------|---------|----------------------------------------------------------|
+| `state`        | `Tensor`           |         | Current state to plan from                               |
+| `actions`      | `spaces.Discrete`  |         | Discrete action space to search over                     |
+| `depth`        | `int`              |         | Maximum rollout depth per simulation                     |
+| `budget`       | `int`              |         | Number of simulations to run                             |
+| `gamma`        | `float`            | `1`     | Discount factor for future rewards (0 < gamma <= 1)      |
+| `format_state` | `Callable`         | `None`  | Optional formatter for human-readable state display      |
+
+**Examples**
+
+```python
+import torch
+import torch.nn.functional as F
+from samsara_rl.search.monte_carlo_tree_search.monte_carlo_tree_search import MonteCarloTreeSearch
+
+# Assumes a trained world model and interpreter (see Deep Dyna-Q for world model details)
+mcts = MonteCarloTreeSearch(rollout_policy, trained_world_model, interpreter)
+
+state = F.one_hot(torch.tensor(current_state), num_classes=16).to(dtype=torch.float32)
+action_values = mcts.plan(
+    state=state,
+    actions=env.action_space,
+    depth=8,
+    budget=50,
+    gamma=0.99,
+    format_state=lambda s: str(torch.argmax(s).item()),
 )
 best_action = torch.argmax(action_values).item()
 ```
