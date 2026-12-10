@@ -23,7 +23,7 @@ class Transition:
     """A single step recorded during tree traversal.
 
     Captures which state was visited, what action was chosen,
-    the reward observed, and whether the outcome was terminal.
+    the reward observed.
     Fields may be ``None`` for untried actions (before expansion)
     or for the final child entry appended by ``expand``.
 
@@ -33,8 +33,6 @@ class Transition:
             terminal child entry appended by expansion.
         reward: The immediate reward received, or ``None`` when
             the reward has not yet been filled (before rollout).
-        terminal: Whether the transition led to a terminal state,
-            or ``None`` for untried actions.
     """
 
     state_node: StateNode
@@ -231,7 +229,6 @@ class MonteCarloTreeSearch(Search):
             depth: Maximum rollout depth.
             gamma: Discount factor.
         """
-        reward = trajectory[-1].reward
         current_state = trajectory[-1].state_node
         if current_state.terminal:
             return
