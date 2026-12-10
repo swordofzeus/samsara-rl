@@ -23,7 +23,7 @@ class Transition:
     """A single step recorded during tree traversal.
 
     Captures which state was visited, what action was chosen,
-    the reward observed, and whether the outcome was terminal.
+    the reward observed.
     Fields may be ``None`` for untried actions (before expansion)
     or for the final child entry appended by ``expand``.
 
@@ -33,14 +33,11 @@ class Transition:
             terminal child entry appended by expansion.
         reward: The immediate reward received, or ``None`` when
             the reward has not yet been filled (before rollout).
-        terminal: Whether the transition led to a terminal state,
-            or ``None`` for untried actions.
     """
 
     state_node: StateNode
     action: int | None
     reward: float | None
-    terminal: bool | None
 
 
 class MonteCarloTreeSearch(Search):
@@ -135,7 +132,7 @@ class MonteCarloTreeSearch(Search):
         next_action = self.tree_policy(state_node)
 
         if state_node.is_new_action(next_action):
-            trajectory.append(Transition(state_node, action=next_action, reward=None, terminal=None))
+            trajectory.append(Transition(state_node, action=next_action, reward=None))
             return trajectory, selected_state
         with torch.no_grad():
             reward, next_state, terminal = self.sample_environment(state_node, action=next_action)
@@ -145,7 +142,6 @@ class MonteCarloTreeSearch(Search):
                 state_node=state_node,
                 action=next_action,
                 reward=reward,
-                terminal=terminal,
             )
         )
 
@@ -175,10 +171,6 @@ class MonteCarloTreeSearch(Search):
         curr_state_node = trajectory[-1].state_node
         selected_action = trajectory[-1].action
 
-        if curr_state_node.terminal:
-            trajectory[-1].reward = 0
-            return trajectory
-
         selected_action = cast(int, selected_action)
         if selected_state is None:
             with torch.no_grad():
@@ -196,7 +188,6 @@ class MonteCarloTreeSearch(Search):
                 state_node=next_state_node,
                 action=None,
                 reward=0 if next_state_node.terminal else None,
-                terminal=next_state_node.terminal,
             )
         )
 
@@ -238,21 +229,21 @@ class MonteCarloTreeSearch(Search):
             depth: Maximum rollout depth.
             gamma: Discount factor.
         """
-        reward = trajectory[-1].reward
         current_state = trajectory[-1].state_node
-        if not current_state.terminal:
-            child_action = self.policy(current_state.state.unsqueeze(0))
-            rollout = self.mc_search.plan(
-                trajectory[-1].state_node.state,
-                actions,
-                depth,
-                1,
-                gamma,
-                evaluate_actions=child_action,
-            )
-            reward = torch.max(rollout).item()
+        if current_state.terminal:
+            return
 
-        trajectory[-1].reward = reward
+        child_action = self.policy(current_state.state.unsqueeze(0))
+        reward = self.mc_search.plan(
+            trajectory[-1].state_node.state,
+            actions,
+            depth,
+            1,
+            gamma,
+            evaluate_actions=child_action,
+        ).item()
+
+        trajectory[-1].reward = reward  # leaf node value is estimated by rollout
 
     def _plan(self, root: StateNode, depth: int, gamma: float) -> None:
         """Run one full simulation: select, expand, rollout, backpropagate.
@@ -265,7 +256,7 @@ class MonteCarloTreeSearch(Search):
         trajectory, selected_state = self.selection(root)
         expanded_trajectory = self.expand(trajectory, selected_state)
         self.rollout(expanded_trajectory, actions=root.config.actions, depth=depth, gamma=gamma)
-        self.backpropagate(gamma, trajectory)
+        self.backpropagate(gamma, expanded_trajectory)
 
     def plan(
         self,
