@@ -94,11 +94,12 @@ class MonteCarloTreeSearch(Search):
         Returns:
             A tuple of (reward, next_state, terminal).
         """
+        model_dtype = next(self.model.parameters()).dtype
         action_encoded = F.one_hot(
             torch.tensor(action, device=state_node.state.device),
             num_classes=len(state_node.action_values),
-        ).to(dtype=state_node.state.dtype)
-        state_action_encoded = torch.hstack((state_node.state, action_encoded))
+        ).to(dtype=model_dtype)
+        state_action_encoded = torch.hstack((state_node.state.to(model_dtype), action_encoded))
         output = self.model(state_action_encoded.unsqueeze(0))
         _, reward, terminal_logits = self.world_model_interpreter.parse(output)
         next_state = self.world_model_interpreter.predicted_next_state(output).squeeze(0)
@@ -289,5 +290,8 @@ class MonteCarloTreeSearch(Search):
         root = StateNode(state, config=config)
         for _ in range(budget):
             self._plan(root, depth, gamma)
-        action_estimates = torch.tensor([action.value for action in root.action_values])
+        action_estimates = torch.tensor([
+            [action.value for action in root.action_values],
+            [action.count for action in root.action_values],
+        ])
         return action_estimates

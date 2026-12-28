@@ -11,7 +11,7 @@ from samsara_rl.functions.neural_networks.world_model_interpreter import (
 )
 from samsara_rl.policy.epsilon_greedy import DecaySchedule
 from samsara_rl.utils.memory.episode import Episode
-from samsara_rl.utils.memory.replay_buffer import ReplayBuffer
+from samsara_rl.utils.memory.transition_buffer import TransitionBuffer
 
 logger = structlog.get_logger()
 
@@ -84,7 +84,7 @@ class DeepDynaQ(DQNAgent):
         self.wm_train_decay = wm_train_decay
         self.wm_train_decay_freq = wm_train_decay_freq
         self.warmup = warmup
-        self.sim_buffer = ReplayBuffer(self.observation_space, self.action_space, dtype=mdp.observation_space.dtype)
+        self.sim_buffer = TransitionBuffer(self.observation_space, self.action_space, dtype=mdp.observation_space.dtype)
         self.world_model_optimizer = torch.optim.Adam(self.world_model.parameters(), lr=self.alpha)
         self.state_loss = state_loss if state_loss else torch.nn.MSELoss()
         self.reward_loss = torch.nn.MSELoss()

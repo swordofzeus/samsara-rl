@@ -13,7 +13,7 @@ from samsara_rl.control.dqn.targets.td_target import (
 )
 from samsara_rl.policy.epsilon_greedy import DecaySchedule, EpsilonGreedy
 from samsara_rl.utils.memory.episode import Episode
-from samsara_rl.utils.memory.replay_buffer import ReplayBuffer
+from samsara_rl.utils.memory.transition_buffer import TransitionBuffer
 
 logger = structlog.get_logger()
 
@@ -67,7 +67,7 @@ class DQNAgent(Agent):
             **kwargs,
         )
         self.q: nn.Module = q  # type: ignore[assignment]
-        self.replay_buffer = ReplayBuffer(
+        self.replay_buffer = TransitionBuffer(
             self.observation_space,
             self.action_space,
             buffer_size,
@@ -110,7 +110,7 @@ class DQNAgent(Agent):
             episode.terminated,
         )
 
-    def train(self, replay_buffer: ReplayBuffer | None = None) -> None:
+    def train(self, replay_buffer: TransitionBuffer | None = None) -> None:
         """Sample a mini-batch from the replay buffer and perform one gradient step."""
         replay_buffer = replay_buffer if replay_buffer else self.replay_buffer
         self.optimizer.zero_grad()

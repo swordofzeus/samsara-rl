@@ -12,7 +12,7 @@ from samsara_rl.functions.neural_networks.world_model_interpreter import (
 from samsara_rl.policy.policy import Policy
 from samsara_rl.utils.gym_utils import action_output_dim, state_output_dim
 from samsara_rl.utils.memory.episode import Episode
-from samsara_rl.utils.memory.replay_buffer import ReplayBuffer
+from samsara_rl.utils.memory.transition_buffer import TransitionBuffer
 
 
 class WorldModelAgent(Agent):
@@ -57,7 +57,7 @@ class WorldModelAgent(Agent):
         )
         self.world_model = world_model
         self.world_model_interpreter = world_model_interpreter
-        self.replay_buffer = ReplayBuffer(
+        self.replay_buffer = TransitionBuffer(
             state_output_dim(self.mdp.observation_space),
             action_output_dim(self.mdp.action_space),
             dtype=mdp.observation_space.dtype,

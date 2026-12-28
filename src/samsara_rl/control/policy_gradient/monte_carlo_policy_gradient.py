@@ -6,7 +6,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from samsara_rl.agent import Agent
-from samsara_rl.utils.bellman import discounted_cum_trajectory
+from samsara_rl.utils.math_utils import discounted_cum_trajectory
 from samsara_rl.utils.memory.episode import Episode
 
 

@@ -8,6 +8,7 @@ import pytest
 import torch
 import torch.nn.functional as f
 from gymnasium import spaces
+from torch import nn
 
 from samsara_rl.functions.manual.linear import (
     LinearFunction,
@@ -22,6 +23,38 @@ from samsara_rl.functions.neural_networks.world_model_interpreter import (
     WorldModelInterpreter,
 )
 from samsara_rl.policy.policy import Policy
+
+
+class ValuePolicyNetwork(nn.Module):
+    """Two-layer network with separate policy and value heads.
+
+    Output layout: ``[policy_logits..., tanh(value)]``.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        hidden_dim: int,
+        output_dim: int,
+        dtype: torch.dtype = torch.float64,
+    ) -> None:
+        super().__init__()
+        self.fc1 = nn.Linear(input_dim, hidden_dim, dtype=dtype)
+        self.relu = nn.ReLU()
+        self.fc2 = nn.Linear(hidden_dim, output_dim, dtype=dtype)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = self.fc1(x)
+        out = self.relu(out)
+        out = self.fc2(out)
+        policy_head = out[:, :-1]
+        value_head = out[:, -1:]
+        return policy_head, value_head
+
+
+@pytest.fixture
+def grid_world_value_policy_network():
+    return ValuePolicyNetwork(16, 32, 5)
 
 
 class OneHotWrapper(gym.ObservationWrapper):
