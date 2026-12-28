@@ -4,7 +4,6 @@ import numpy as np
 import torch
 
 from samsara_rl.utils.memory.episode_buffer import EpisodeBuffer
-from samsara_rl.utils.memory.memory import Memory
 
 
 class TransitionBuffer(EpisodeBuffer):

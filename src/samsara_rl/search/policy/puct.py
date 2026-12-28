@@ -35,12 +35,8 @@ class PUCT:
         Returns:
             The integer action index with the highest PUCT score.
         """
-        action_counts = torch.tensor(
-            [x.count for x in s.action_values], requires_grad=False
-        )
-        action_values = torch.tensor(
-            [x.value for x in s.action_values], requires_grad=False
-        )
+        action_counts = torch.tensor([x.count for x in s.action_values], requires_grad=False)
+        action_values = torch.tensor([x.value for x in s.action_values], requires_grad=False)
         total_state_visit = torch.sum(action_counts)
         action_values = normalize(action_values, scale=2, shift=-1)
         model_output_dtype = next(self.policy_value_network.parameters()).dtype
@@ -48,11 +44,8 @@ class PUCT:
         policy_logits, _value_logits = self.policy_value_network(state_tensor)
         policy_distribution = torch.softmax(policy_logits, dim=-1).squeeze(0)
 
-        puct_values = (
-            action_values
-            + self.explore_bonus
-            * policy_distribution
-            * torch.sqrt(total_state_visit)
-            / (1 + action_counts)
+        puct_values = action_values + self.explore_bonus * policy_distribution * torch.sqrt(total_state_visit) / (
+            1 + action_counts
         )
-        return int(torch.argmax(puct_values).item())
+        selected = int(torch.argmax(puct_values).item())
+        return selected

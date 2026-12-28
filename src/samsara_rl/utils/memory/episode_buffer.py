@@ -18,20 +18,12 @@ class EpisodeBuffer(Memory):
         self.random_generator = np.random.default_rng()
 
     def copy(self, buffer: "EpisodeBuffer") -> None:
-        src_buffer_length = buffer.curr_index
-        src_rewards = buffer.past_rewards()
-        src_actions = buffer.past_actions()
-        src_states = buffer.past_states()
-
-        idx = torch.tensor([
-            (self.current() + x) % self.memory_size
-            for x in range(0, src_buffer_length)
-        ])
-
-        self.rewards[idx] = src_rewards[:-1]
-        self.actions[idx] = src_actions[:-1]
-        self.states[idx] = src_states[:-1]
-        self.curr_index += len(idx)
+        count = buffer.curr_index
+        idx = np.array([(self.current() + x) % self.memory_size for x in range(count)])
+        self.states[idx] = buffer.states[:count]
+        self.actions[idx] = buffer.actions[:count]
+        self.rewards[idx] = buffer.rewards[:count]
+        self.curr_index += count
 
     def reset(self) -> None:
         self.curr_index = 0
@@ -62,13 +54,9 @@ class EpisodeBuffer(Memory):
     def next(self, index: int) -> int:
         return index % self.memory_size
 
-    def sample(
-        self, batch_size: int, idx: Any = None
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def sample(self, batch_size: int, idx: Any = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         random_indices = (
-            self.random_generator.choice(
-                min(self.curr_index, self.memory_size), size=batch_size, replace=False
-            )
+            self.random_generator.choice(min(self.curr_index, self.memory_size), size=batch_size, replace=False)
             if idx is None
             else idx
         )

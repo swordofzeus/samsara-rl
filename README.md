@@ -773,14 +773,14 @@ from samsara_rl.search.monte_carlo_search import MonteCarloSearch
 mc_search = MonteCarloSearch(rollout_policy, trained_world_model, interpreter)
 
 state = F.one_hot(torch.tensor(current_state), num_classes=16)
-action_values = mc_search.plan(
+action_preferences = mc_search.plan(
     state=state,
     actions=env.action_space,
     depth=8,
     budget=30,
     gamma=0.99,
 )
-best_action = torch.argmax(action_values).item()
+best_action = torch.argmax(action_preferences).item()
 ```
 
 ---
@@ -847,7 +847,7 @@ from samsara_rl.search.monte_carlo_tree_search.monte_carlo_tree_search import Mo
 mcts = MonteCarloTreeSearch(rollout_policy, trained_world_model, interpreter)
 
 state = F.one_hot(torch.tensor(current_state), num_classes=16).to(dtype=torch.float32)
-action_values = mcts.plan(
+action_preferences = mcts.plan(
     state=state,
     actions=env.action_space,
     depth=8,
@@ -855,7 +855,7 @@ action_values = mcts.plan(
     gamma=0.99,
     format_state=lambda s: str(torch.argmax(s).item()),
 )
-best_action = torch.argmax(action_values).item()
+best_action = torch.argmax(action_preferences).item()
 ```
 
 ---
@@ -946,14 +946,13 @@ neural_mcts = NeuralMCTS(
 )
 
 state = F.one_hot(torch.tensor(current_state), num_classes=16).to(dtype=torch.float64)
-action_estimates = neural_mcts.plan(
+action_preferences = neural_mcts.plan(
     state=state,
     actions=env.action_space,
     depth=2,
     budget=50,
 )
-# action_estimates[0] = Q-values per action, action_estimates[1] = visit counts per action
-best_action = action_estimates[1].argmax().item()  # select most-visited action
+best_action = action_preferences.argmax().item()  # select most-visited action
 ```
 
 ---

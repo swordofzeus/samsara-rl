@@ -1,22 +1,20 @@
-from samsara_rl.search.monte_carlo_tree_search.monte_carlo_tree_search import (
-    MonteCarloSearch,
-    MonteCarloTreeSearch,
-    Transition,
-)
 from collections.abc import Callable
 from typing import Any
+
+import gymnasium
 import torch
 from torch import nn
+
 from samsara_rl.functions.neural_networks.world_model_interpreter import (
     WorldModelInterpreter,
 )
-from samsara_rl.search.monte_carlo_search import MonteCarloSearch
+from samsara_rl.search.monte_carlo_tree_search.monte_carlo_tree_search import (
+    MonteCarloTreeSearch,
+    Transition,
+)
 from samsara_rl.search.monte_carlo_tree_search.nodes import (
     StateNode,
-    TreeConfig,
 )
-import gymnasium
-import math
 from samsara_rl.search.policy.puct import PUCT
 
 
@@ -30,9 +28,7 @@ class NeuralMCTS(MonteCarloTreeSearch):
         explore_bonus: float = 1,
     ) -> None:
         tree_policy = (
-            PUCT(explore_bonus=explore_bonus, policy_value_network=policy_value_network)
-            if not tree_policy
-            else tree_policy
+            tree_policy if tree_policy else PUCT(explore_bonus=explore_bonus, policy_value_network=policy_value_network)
         )
         self.policy_value_network = policy_value_network
         super().__init__(None, model, world_model_interpreter, tree_policy)  # type: ignore[arg-type]

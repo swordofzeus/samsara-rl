@@ -1,6 +1,7 @@
 import numpy as np
 import torch
 
+
 def discounted_cum_trajectory(gamma: float, reward: np.ndarray) -> np.ndarray:
     """Compute discounted returns for every time step, vectorized.
 
