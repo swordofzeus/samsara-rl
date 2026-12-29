@@ -45,6 +45,7 @@ class Agent(ABC):
         self.post_visit_hooks = post_visit_hooks if post_visit_hooks is not None else []
         self.action_space = action_output_dim(self.mdp.action_space)
         self.observation_space = state_output_dim(self.mdp.observation_space)
+        self.episode_depth = 0
 
     @abstractmethod
     def post_visit(self, history: Episode) -> None:
@@ -57,6 +58,7 @@ class Agent(ABC):
         Args:
             history: The episode history recorded so far.
         """
+        self.episode_depth += 1
         pass
 
     @abstractmethod
@@ -70,6 +72,7 @@ class Agent(ABC):
         Args:
             history: The complete episode history.
         """
+        self.episode_depth = 0
         pass
 
     def register(self, hook: Any) -> None:

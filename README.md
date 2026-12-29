@@ -32,7 +32,9 @@ Applications of RL include robotic manipulation, LLM fine-tuning, financial port
 | [World Model Trainer](#world-model-trainer) | Model Learning | Collects experience via a given policy and trains a world model to predict next states, rewards, and terminal signals from (state, action) pairs | Pre-training a world model before using it in planning agents (e.g. Deep Dyna-Q, Monte Carlo Search) | Does not learn a policy itself; world model quality depends on coverage of the exploration policy |
 | [Monte Carlo Search](#monte-carlo-search) | Forward Search | Vectorized forward search that evaluates each action by averaging discounted returns from multiple stochastic rollouts through a learned world model, running all rollouts in parallel via batched tensor operations | Action selection in model-based RL; not a standalone algorithm but a planning subroutine that can be used by model-based agents | Accuracy depends on world model quality; computationally expensive with large action spaces or deep rollouts |
 | [Monte Carlo Tree Search](#monte-carlo-tree-search) | Forward Search | Builds a search tree incrementally via selection, expansion, rollout, and backpropagation; supports both deterministic and stochastic environments by branching action edges into multiple child states when the world model produces different outcomes | Deeper look-ahead than flat Monte Carlo rollouts; composable tree policy (default UCB, swappable via callable interface) | Tree growth is memory-intensive; rollout quality depends on world model accuracy; computational cost scales with budget and depth |
-| Neural Monte Carlo Tree Search | *Next Release* | *Next Release* | *Next Release* | *Next Release* |
+| [Neural Monte Carlo Tree Search](#neural-monte-carlo-tree-search) | Forward Search | Replaces random rollouts with a value network and swaps UCB for PUCT — a policy-weighted exploration bonus from a joint value-policy network. The value head estimates leaf node values; the policy head biases tree exploration toward promising actions | Deeper, more efficient search than random rollouts; backbone of AlphaZero-style agents | Requires a trained value-policy network; search quality bounded by network accuracy |
+| [AlphaZero](#alphazero) | Model-Based Control | Adaptation of [AlphaZero](https://arxiv.org/abs/1712.01815) (Silver et al., 2017) to single-player MDPs using a learned world model. Combines Neural MCTS with a joint value-policy network — the policy head learns to match MCTS visit count distributions; the value head learns to predict discounted returns from real environment rewards | Learning from scratch with no domain heuristics; self-improving loop where better networks produce better searches which produce better training data | Computationally expensive (full MCTS at every action); slow early learning while network outputs are random noise |
+| Parallel AlphaZero | Model-Based Control | Distributed AlphaZero where MCTS search runs in parallel across workers; supports two-player zero-sum games instead of single-player MDP | Next Release | Next Release |
 
 ---
 
@@ -64,6 +66,8 @@ Applications of RL include robotic manipulation, LLM fine-tuning, financial port
 11. [World Model Trainer](#world-model-trainer)
 12. [Monte Carlo Search](#monte-carlo-search)
 13. [Monte Carlo Tree Search](#monte-carlo-tree-search)
+14. [Neural Monte Carlo Tree Search](#neural-monte-carlo-tree-search)
+15. [AlphaZero](#alphazero)
 
 ---
 
@@ -769,14 +773,14 @@ from samsara_rl.search.monte_carlo_search import MonteCarloSearch
 mc_search = MonteCarloSearch(rollout_policy, trained_world_model, interpreter)
 
 state = F.one_hot(torch.tensor(current_state), num_classes=16)
-action_values = mc_search.plan(
+action_preferences = mc_search.plan(
     state=state,
     actions=env.action_space,
     depth=8,
     budget=30,
     gamma=0.99,
 )
-best_action = torch.argmax(action_values).item()
+best_action = torch.argmax(action_preferences).item()
 ```
 
 ---
@@ -843,7 +847,7 @@ from samsara_rl.search.monte_carlo_tree_search.monte_carlo_tree_search import Mo
 mcts = MonteCarloTreeSearch(rollout_policy, trained_world_model, interpreter)
 
 state = F.one_hot(torch.tensor(current_state), num_classes=16).to(dtype=torch.float32)
-action_values = mcts.plan(
+action_preferences = mcts.plan(
     state=state,
     actions=env.action_space,
     depth=8,
@@ -851,5 +855,186 @@ action_values = mcts.plan(
     gamma=0.99,
     format_state=lambda s: str(torch.argmax(s).item()),
 )
-best_action = torch.argmax(action_values).item()
+best_action = torch.argmax(action_preferences).item()
+```
+
+---
+
+## Neural Monte Carlo Tree Search
+
+Neural MCTS extends standard MCTS in two ways: replacing random rollouts with a **value network** and replacing UCB with **PUCT (Predictor + Upper Confidence bound for Trees)**. Random rollouts are unbiased but high-variance — many simulations are needed before estimates converge. A value network trades that variance for approximation bias: a single forward pass gives a leaf estimate that is only as good as the network, but is fast and low-variance. PUCT adds a **policy prior** from the same network to bias tree exploration toward promising actions.
+
+Both come from a single joint **value-policy network** that returns two outputs: policy logits over actions and a scalar value estimate. The policy head guides which branches to explore; the value head evaluates newly expanded states.
+
+Like standard MCTS, Neural MCTS is a planning subroutine — not a standalone RL algorithm. It requires a pre-trained world model and value-policy network. It is the search backbone used by AlphaZero-style agents.
+
+### How It Differs from Standard MCTS
+
+| Phase | Standard MCTS | Neural MCTS |
+|-------|--------------|-------------|
+| **Selection** | UCB — balances Q-value exploitation with visit-count exploration | PUCT — same balance, but weighted by a learned policy prior |
+| **Expansion** | Same — query world model for transition | Same |
+| **Rollout** | Random policy simulates forward through world model | Value network provides instant leaf estimate (no simulation) |
+| **Backpropagation** | Same — propagate discounted return up the trajectory | Same |
+
+### PUCT: Policy-Guided Tree Selection
+
+Standard UCB selects actions based only on how well they have performed in past simulations and how under-explored they are. PUCT adds a third signal: *how much would a trained policy network want to take this action?* The full PUCT formula:
+
+$$\text{PUCT}(a) = \bar{Q}_{\text{norm}}(a) + c \cdot \pi(a \mid s) \cdot \frac{\sqrt{N}}{1 + n(a)}$$
+
+Where:
+- $\bar{Q}_{\text{norm}}(a)$ is the action's mean Q-value, normalised to $[-1, 1]$ via min-max scaling
+- $c$ is the exploration constant (`explore_bonus`)
+- $\pi(a \mid s)$ is the policy prior from the value-policy network (softmax over logits)
+- $N$ is the total visit count at this state node
+- $n(a)$ is the visit count for action $a$
+
+**Compare with standard UCB:**
+
+$$\text{UCB}(a) = \bar{Q}_{\text{norm}}(a) + c \sqrt{\frac{\ln N}{n(a)}}$$
+
+The key difference is the $\pi(a \mid s)$ term — it scales the entire exploration bonus for each action by the network's prior belief about that action's promise. Actions the policy network favours get more exploration budget; actions it thinks are weak get less. This makes the search more efficient because it spends simulation budget where it matters most, rather than uniformly across all actions.
+
+**Q-value normalisation:** Raw Q-values are normalised to $[-1, 1]$ using min-max scaling before computing PUCT scores. Without normalisation, the exploration bonus can become negligible when raw Q-values are large (e.g. values around $-2.1$ to $-2.2$ compress to nearly identical scores under tanh, destroying action-value differences). Min-max normalisation preserves relative differences regardless of reward scale.
+
+### Value Network Rollout
+
+Instead of simulating forward with a random policy, Neural MCTS queries the value head for a single-pass leaf estimate:
+
+```
+if not terminal:
+    V(s) = value_network(state)
+else:
+    V(s) = 0
+```
+
+Early in training the value network is untrained, so these estimates are noise. As the network learns from real experience, rollout estimates improve, which in turn improves search quality.
+
+### Implementation Details
+
+**Gradient isolation:** Both PUCT selection and value network rollout run under `@torch.no_grad()`. The network is queried in inference mode during search; training happens separately.
+
+**Swappable tree policy:** PUCT is the default, but `NeuralMCTS` accepts any callable with the signature `(StateNode) -> int` via the `tree_policy` argument, following the same interface as standard MCTS.
+
+**`NeuralMCTS(policy_value_network, model, world_model_interpreter, tree_policy, explore_bonus)`**
+
+| Argument                  | Type                         | Default | Description                                                        |
+|---------------------------|------------------------------|---------|--------------------------------------------------------------------|
+| `policy_value_network`    | `nn.Module`                  |         | Joint network returning `(policy_logits, value)` tuple             |
+| `model`                   | `nn.Module`                  |         | Learned world model predicting (next_state, reward, terminal)      |
+| `world_model_interpreter` | `WorldModelInterpreter`      |         | Parses world model output into state, reward, and terminal signals |
+| `tree_policy`             | `Callable[[StateNode], int]` | `PUCT`  | Tree policy for action selection during search                     |
+| `explore_bonus`           | `float`                      | `1`     | Exploration constant *c* passed to PUCT (ignored if custom tree_policy provided) |
+
+**`plan(state, actions, depth, budget, gamma)`** — identical interface to `MonteCarloTreeSearch.plan`.
+
+**Examples**
+
+```python
+import torch
+import torch.nn.functional as F
+from samsara_rl.search.neural_mcts.neural_mcts import NeuralMCTS
+
+# Assumes a trained world model, interpreter, and value-policy network
+# The value-policy network must return a (policy_logits, value) tuple
+neural_mcts = NeuralMCTS(
+    policy_value_network=value_policy_net,
+    model=trained_world_model,
+    world_model_interpreter=interpreter,
+    explore_bonus=1,
+)
+
+state = F.one_hot(torch.tensor(current_state), num_classes=16).to(dtype=torch.float64)
+action_preferences = neural_mcts.plan(
+    state=state,
+    actions=env.action_space,
+    depth=2,
+    budget=50,
+)
+best_action = action_preferences.argmax().item()  # select most-visited action
+```
+
+---
+
+## AlphaZero
+
+AlphaZero combines Neural MCTS with a two-headed network — a **policy head** (action logits) and a **value head** (scalar state estimate) — that starts random and improves through self-play.
+
+### Simulation
+
+At each step the agent runs Neural MCTS from the current state. The search is entirely internal — the world model simulates transitions, PUCT queries the policy head to guide exploration, and the value head evaluates leaf nodes — no real environment interaction occurs. The search produces visit counts per action, and the agent samples an action proportionally: $\pi(a) = \frac{N(a)}{\sum_b N(b)}$. The state and visit count distribution are recorded in a per-episode buffer.
+
+After sampling, the agent takes the selected action in the **real** environment and receives the actual reward. This is the only point where real data enters the system — everything inside the search tree is simulated.
+
+### Training
+
+When an episode ends, discounted returns are computed from the real rewards:
+
+$$G_t = \sum_{k=0}^{T-t} \gamma^k r_{t+k}$$
+
+After the episode ends, the transitions $(s_t, \pi_{\text{mcts},t}, G_t)$ are stored in a **global replay buffer** that accumulates data across episodes. Training samples mini-batches from this buffer and applies two losses:
+
+- **Value loss** (default: MSE): train the value head to predict $G_t$ from state $s$
+- **Policy loss** (default: cross-entropy): train the policy head to match $\pi_{\text{mcts}}$, the MCTS visit count distribution
+
+Gradients accumulate over `gradient_update_interval` episodes (loss scaled by $\frac{1}{N}$), with the optimizer stepping only when the interval is reached.
+
+### Bootstrapping from Nothing
+
+The value head learns accurate returns first for states near terminal rewards, where the discounted return $G_t$ is a short, low-variance signal. As those estimates improve, the search produces better visit counts at nearby states, which the policy head learns to match. The improved policy prior makes PUCT explore more effectively, which produces better value targets further from terminal states. This cycle repeats and the learning signal propagates outward through the state space.
+
+An optional `action_selector` can override proportional sampling (e.g. temperature scaling based on episode depth). Different environments benefit from different exploration schedules, so this is left as an injection point for domain-specific tuning.
+
+**`AlphaZero(value_policy_network, model, world_model_interpreter, mdp, ...)`**
+
+| Argument                    | Type                    | Default            | Description                                                        |
+|-----------------------------|-------------------------|--------------------|--------------------------------------------------------------------|
+| `value_policy_network`      | `nn.Module`             |                    | Joint network returning `(policy_logits, value)` tuple             |
+| `model`                     | `nn.Module`             |                    | Learned world model predicting (next_state, reward, terminal)      |
+| `world_model_interpreter`   | `WorldModelInterpreter` |                    | Parses world model output into state, reward, and terminal signals |
+| `mdp`                       | `gym.Env`               |                    | Gymnasium-compatible environment                                   |
+| `alpha`                     | `float`                 | `0.01`             | Learning rate                                                      |
+| `gamma`                     | `float`                 | `0.9`              | Discount factor for computing returns                              |
+| `search_budget`             | `int`                   | `10`               | Number of MCTS simulations per action selection                    |
+| `buffer_size`               | `int`                   | `1000`             | Capacity of the per-episode replay buffer                          |
+| `batch_size`                | `int`                   | `64`               | Mini-batch size for training                                       |
+| `value_loss`                | `nn.Module`             | `MSELoss`          | Loss function for the value head                                   |
+| `policy_loss`               | `nn.Module`             | `CrossEntropyLoss` | Loss function for the policy head                                  |
+| `optimizer`                 | `Optimizer`             | `Adam`             | Optimizer for the value-policy network                             |
+| `gradient_update_interval`  | `int`                   | `10`               | Episodes between optimizer steps                                   |
+| `action_selector`           | `Callable`              | `None`             | Optional action selection override; receives (visit_counts, depth) |
+
+**Examples**
+
+```python
+import torch
+import torch.nn as nn
+from samsara_rl.control.alpha_zero import AlphaZero
+
+# Value-policy network: returns (policy_logits, value) tuple
+class ValuePolicyNetwork(nn.Module):
+    def __init__(self, input_dim, hidden_dim, output_dim):
+        super().__init__()
+        self.fc1 = nn.Linear(input_dim, hidden_dim, dtype=torch.float64)
+        self.relu = nn.ReLU()
+        self.fc2 = nn.Linear(hidden_dim, output_dim, dtype=torch.float64)
+
+    def forward(self, x):
+        out = self.relu(self.fc1(x))
+        out = self.fc2(out)
+        return out[:, :-1], out[:, -1:]  # (policy_logits, value)
+
+# Assumes a trained world model and interpreter (see World Model Trainer)
+agent = AlphaZero(
+    mdp=env,
+    model=trained_world_model,
+    world_model_interpreter=interpreter,
+    value_policy_network=ValuePolicyNetwork(16, 32, 5),  # 4 actions + 1 value
+    alpha=0.001,
+    gamma=0.99,
+    search_budget=40,
+    gradient_update_interval=10,
+)
+agent.evaluate(max_iter=1000)
 ```

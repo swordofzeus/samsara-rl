@@ -14,11 +14,13 @@ class Search(ABC):
     """Base class for forward search planning algorithms.
 
     Uses a learned world model and a rollout policy to simulate
-    trajectories from a given state, evaluating candidate actions
-    by their estimated discounted return.
+    trajectories from a given state, evaluating candidate actions.
 
     Subclasses implement the specific search strategy (e.g. Monte Carlo
-    rollouts, tree search) in the ``plan`` method.
+    rollouts, tree search) in the ``plan`` method. Each implementation
+    returns a 1D tensor of action preferences where higher values
+    indicate stronger actions — the exact interpretation depends on
+    the implementation (e.g. mean discounted returns, visit counts).
 
     Args:
         policy: Callable mapping state -> action, used during rollouts
@@ -61,7 +63,12 @@ class Search(ABC):
         budget: int,
         gamma: float = 1,
     ) -> torch.Tensor:
-        """Search forward from state and return estimated values per action.
+        """Search forward from state and return action preferences.
+
+        Returns a 1D tensor with one scalar per action where higher
+        values indicate stronger actions. The exact interpretation
+        depends on the implementation (e.g. mean discounted returns
+        for Monte Carlo Search, visit counts for MCTS).
 
         Args:
             state: The current state to plan from.
@@ -71,6 +78,6 @@ class Search(ABC):
             gamma: Discount factor for future rewards (0 < gamma <= 1).
 
         Returns:
-            Tensor of estimated values, one per action.
+            Tensor of action preferences, one per action.
         """
         ...

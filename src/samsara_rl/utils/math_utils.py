@@ -1,4 +1,5 @@
 import numpy as np
+import torch
 
 
 def discounted_cum_trajectory(gamma: float, reward: np.ndarray) -> np.ndarray:
@@ -25,3 +26,24 @@ def discounted_cum_trajectory(gamma: float, reward: np.ndarray) -> np.ndarray:
     reversed_reward_cum = reversed_reward_cum * discount_ratio[::-1]
     result: np.ndarray = reversed_reward_cum[::-1]
     return result
+
+
+def normalize(action_values: torch.Tensor, scale: float = 1, shift: float = 0) -> torch.Tensor:
+    """Normalise values to [0, 1] using min-max scaling.
+
+    Returns the values unchanged when all values are equal
+    (avoiding division by zero).
+
+    Args:
+        action_values: Raw values to normalise.
+        scale: Multiplier applied after normalisation.
+        shift: Offset added after scaling.
+
+    Returns:
+        Normalised values in ``[shift, scale + shift]``.
+    """
+    q_min = torch.min(action_values)
+    q_max = torch.max(action_values)
+    if not torch.equal(q_min, q_max):
+        return scale * (action_values - q_min) / (q_max - q_min) + shift
+    return action_values

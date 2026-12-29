@@ -37,7 +37,7 @@ class MonteCarloSearch(Search):
             gamma: Discount factor for future rewards (0 < gamma <= 1).
 
         Returns:
-            Tensor of average estimated values, one per action.
+            Tensor of average discounted returns, one per action.
         """
         self._validate_params(depth, budget, gamma)
         n_actions: int = int(actions.n)
@@ -46,7 +46,6 @@ class MonteCarloSearch(Search):
         )
         one_hot_action = one_hot_action[evaluate_actions] if evaluate_actions is not None else one_hot_action
         evaluated_actions = one_hot_action.shape[0]
-        # one_hot_action = one_hot_action[~rollout_subset]
 
         # create all state x action rollout combinations for parallel evaluation
         state_action = state.unsqueeze(0).repeat(one_hot_action.shape[0], 1)

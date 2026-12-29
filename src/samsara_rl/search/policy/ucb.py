@@ -3,6 +3,7 @@ import math
 import torch
 
 from samsara_rl.search.monte_carlo_tree_search import StateNode
+from samsara_rl.utils.math_utils import normalize
 
 
 class UCB:
@@ -24,24 +25,6 @@ class UCB:
     def __init__(self, explore_bonus: float = math.sqrt(2)) -> None:
         self.explore_bonus = explore_bonus
 
-    def normalize(self, action_values: torch.Tensor) -> torch.Tensor:
-        """Normalise Q-values to [0, 1] using min-max scaling.
-
-        Returns the values unchanged when all values are equal
-        (avoiding division by zero).
-
-        Args:
-            action_values: Raw Q-values for each action.
-
-        Returns:
-            Normalised Q-values in [0, 1].
-        """
-        q_min = torch.min(action_values)
-        q_max = torch.max(action_values)
-        if not torch.equal(q_min, q_max):
-            return (action_values - q_min) / (q_max - q_min)
-        return action_values
-
     def __call__(self, s: StateNode) -> int:
         """Select an action from the given state node using UCB1.
 
@@ -55,7 +38,7 @@ class UCB:
         action_values = torch.tensor([x.value for x in s.action_values], requires_grad=False)
         total_state_visit = torch.sum(action_counts)
         total_state_visit_tensor = torch.full((action_values.shape[0],), torch.log(total_state_visit).item())
-        action_values = self.normalize(action_values=action_values)
+        action_values = normalize(action_values)
         ucb = torch.where(
             action_counts == 0,
             torch.tensor(math.inf),

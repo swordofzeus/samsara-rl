@@ -94,11 +94,12 @@ class MonteCarloTreeSearch(Search):
         Returns:
             A tuple of (reward, next_state, terminal).
         """
+        model_dtype = next(self.model.parameters()).dtype
         action_encoded = F.one_hot(
             torch.tensor(action, device=state_node.state.device),
             num_classes=len(state_node.action_values),
-        ).to(dtype=state_node.state.dtype)
-        state_action_encoded = torch.hstack((state_node.state, action_encoded))
+        ).to(dtype=model_dtype)
+        state_action_encoded = torch.hstack((state_node.state.to(model_dtype), action_encoded))
         output = self.model(state_action_encoded.unsqueeze(0))
         _, reward, terminal_logits = self.world_model_interpreter.parse(output)
         next_state = self.world_model_interpreter.predicted_next_state(output).squeeze(0)
@@ -267,10 +268,11 @@ class MonteCarloTreeSearch(Search):
         gamma: float = 1,
         format_state: Callable[[torch.Tensor], str] | None = None,
     ) -> torch.Tensor:
-        """Build a search tree and return estimated action values.
+        """Build a search tree and return visit counts per action.
 
         Runs ``budget`` simulations from the given state, then
-        returns the mean Q-value for each action at the root.
+        returns the visit count for each action at the root.
+        Higher counts indicate stronger actions.
 
         Args:
             state: The current state to plan from.
@@ -282,12 +284,12 @@ class MonteCarloTreeSearch(Search):
                 state display during debugging.
 
         Returns:
-            Tensor of estimated Q-values, one per action.
+            Tensor of visit counts, one per action.
         """
         self._validate_params(depth, budget, gamma)
         config = TreeConfig(actions=actions, format_state=format_state)
         root = StateNode(state, config=config)
-        for _ in range(budget):
+        for _sim in range(budget):
             self._plan(root, depth, gamma)
-        action_estimates = torch.tensor([action.value for action in root.action_values])
+        action_estimates = torch.tensor([action.count for action in root.action_values])
         return action_estimates

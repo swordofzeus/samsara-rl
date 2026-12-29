@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from samsara_rl.prediction.monte_carlo import MonteCarloPolicyEvaluation
-from samsara_rl.utils.bellman import discounted_cum_trajectory
+from samsara_rl.utils.math_utils import discounted_cum_trajectory
 from samsara_rl.utils.memory.episode import Episode
 
 

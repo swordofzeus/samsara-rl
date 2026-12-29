@@ -40,21 +40,61 @@ class Transitions:
 
 
 class Episode(Memory):
+    """Record of a single episode's trajectory.
+
+    Stores the sequence of states, actions, and rewards as the episode
+    unfolds.  The initial state is written at index 0 during
+    construction; each call to ``record`` appends the action, reward,
+    and next state, then optionally stores A' for SARSA-style updates.
+
+    Args:
+        observation_space: Dimensionality of a single observation.
+        action_space: Dimensionality of a single action.
+        initial_state: The starting observation for the episode.
+            Its ``dtype`` attribute (if present) is forwarded to the
+            underlying ``Memory`` arrays.
+    """
+
     def __init__(self, observation_space: int, action_space: int, initial_state: Any) -> None:
         dtype = getattr(initial_state, "dtype", None)
-        super().__init__(observation_space, action_space, dtype=dtype)
+        super().__init__(observation_space, action_space, state_dtype=dtype)
         self.states[0] = initial_state
         self.terminated = False
         self.truncated = False
 
     @classmethod
     def from_gym(cls, env: Any, s: Any) -> Episode:
+        """Create an Episode from a Gymnasium environment and initial state.
+
+        Automatically infers observation and action dimensionality from
+        the environment's spaces.
+
+        Args:
+            env: Gymnasium-compatible environment.
+            s: Initial observation returned by ``env.reset()``.
+
+        Returns:
+            A new ``Episode`` ready for recording.
+        """
         action_space = action_output_dim(env.action_space)
         state_space = state_output_dim(env.observation_space)
         return Episode(state_space, action_space, s)
 
     @classmethod
     def from_data(cls, states: np.ndarray, actions: np.ndarray, rewards: np.ndarray) -> Episode:
+        """Create an Episode from pre-existing arrays.
+
+        Useful for testing or replaying recorded trajectories.
+
+        Args:
+            states: Array of observations.
+            actions: Array of actions.
+            rewards: Array of rewards.
+
+        Returns:
+            An ``Episode`` whose arrays and write index are set to
+            match the supplied data.
+        """
         history = Episode(1, 1, 1)
         history.states = states
         history.actions = actions
@@ -63,6 +103,7 @@ class Episode(Memory):
         return history
 
     def is_ended(self) -> bool:
+        """Return whether the episode has finished (terminated or truncated)."""
         return self.truncated or self.terminated
 
     def record(
@@ -74,6 +115,20 @@ class Episode(Memory):
         terminated: bool = False,
         truncated: bool = False,
     ) -> None:
+        """Record one environment step.
+
+        Writes the action and reward at the current index, advances
+        the index, and writes the next state.  If ``a_prime`` is
+        provided it is stored at the new index for SARSA-style access.
+
+        Args:
+            action: Action taken from the current state.
+            reward: Scalar reward received.
+            s_prime: Next state observation.
+            a_prime: Next action (optional, used by SARSA).
+            terminated: Whether the environment signalled termination.
+            truncated: Whether the environment signalled truncation.
+        """
         self.terminated = terminated
         self.truncated = truncated
         self.actions[self.curr_index] = action
