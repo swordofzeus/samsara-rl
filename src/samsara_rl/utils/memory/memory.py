@@ -40,7 +40,9 @@ class Memory:
             else np.zeros(memory_size, dtype=state_dtype)
         )
         self.actions: np.ndarray = (
-            np.zeros((memory_size, action_space)) if action_space > 2 else np.zeros(memory_size, dtype=action_dtype)
+            np.zeros((memory_size, action_space), dtype=action_dtype)
+            if action_space > 2
+            else np.zeros(memory_size, dtype=action_dtype)
         )
         self.rewards: np.ndarray = np.zeros(memory_size, dtype=reward_dtype)
         self.memory_size = memory_size

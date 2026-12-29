@@ -30,13 +30,7 @@ def test_alpha_zero_convergence_grid_world(
 
     state_arr = [torch.nn.functional.one_hot(torch.tensor(s), num_classes=16).to(torch.float64) for s in range(16)]
     visit_counts = torch.vstack([
-        az.search.plan(
-            state=state,
-            actions=grid_world_mdp_one_hot.action_space,
-            depth=1,
-            budget=40,
-            gamma=0.99
-        )
+        az.search.plan(state=state, actions=grid_world_mdp_one_hot.action_space, depth=1, budget=40, gamma=0.99)
         for state in state_arr
     ])
 

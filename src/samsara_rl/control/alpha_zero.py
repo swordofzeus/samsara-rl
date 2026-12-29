@@ -118,6 +118,10 @@ class AlphaZero(Agent):
         """
         self.step_count += 1
         states, actions, value_targets = self.global_replay_buffer.sample(batch_size=self.batch_size)
+        network_dtype = next(self.value_policy_network.parameters()).dtype
+        states = states.to(network_dtype)
+        actions = actions.to(network_dtype)
+        value_targets = value_targets.to(network_dtype)
         policy_prediction, value_prediction = self.value_policy_network(states)
 
         # value_targets = normalize(action_values=value_targets, scale=2, shift=-1)

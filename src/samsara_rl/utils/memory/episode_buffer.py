@@ -59,11 +59,17 @@ class EpisodeBuffer(Memory):
             raise ValueError(
                 f"Cannot copy buffer of size {buffer.memory_size} into buffer with smaller size {self.memory_size}"
             )
-        count = buffer.curr_index
-        idx = np.array([(self.current() + x) % self.memory_size for x in range(count)])
-        self.states[idx] = buffer.states[:count]
-        self.actions[idx] = buffer.actions[:count]
-        self.rewards[idx] = buffer.rewards[:count]
+
+        count = min(buffer.curr_index, buffer.memory_size)
+
+        src_idx = (buffer.curr_index - count + np.arange(count)) % buffer.memory_size
+
+        dst_idx = (self.current() + np.arange(count)) % self.memory_size
+
+        self.states[dst_idx] = buffer.states[src_idx]
+        self.actions[dst_idx] = buffer.actions[src_idx]
+        self.rewards[dst_idx] = buffer.rewards[src_idx]
+
         self.curr_index += count
 
     def reset(self) -> None:
