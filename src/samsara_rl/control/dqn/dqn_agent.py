@@ -71,7 +71,7 @@ class DQNAgent(Agent):
             self.observation_space,
             self.action_space,
             buffer_size,
-            dtype=mdp.observation_space.dtype,
+            state_dtype=mdp.observation_space.dtype,
         )
         self.target_network = copy.deepcopy(self.q)
         self.optimizer = torch.optim.Adam(self.q.parameters(), lr=self.alpha)

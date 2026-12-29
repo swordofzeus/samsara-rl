@@ -60,7 +60,7 @@ class WorldModelAgent(Agent):
         self.replay_buffer = TransitionBuffer(
             state_output_dim(self.mdp.observation_space),
             action_output_dim(self.mdp.action_space),
-            dtype=mdp.observation_space.dtype,
+            state_dtype=mdp.observation_space.dtype,
             memory_size=buffer_size,
         )
         if optimizer:

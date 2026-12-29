@@ -35,6 +35,7 @@ def test_alpha_zero_convergence_grid_world(
             actions=grid_world_mdp_one_hot.action_space,
             depth=1,
             budget=40,
+            gamma=0.99
         )
         for state in state_arr
     ])

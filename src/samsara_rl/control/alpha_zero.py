@@ -90,9 +90,14 @@ class AlphaZero(Agent):
             world_model_interpreter=world_model_interpreter,
             model=model,
         )
-        self.episode_buffer = EpisodeBuffer(self.observation_space, mdp.action_space.n, memory_size=buffer_size)
+        self.episode_buffer = EpisodeBuffer(
+            self.observation_space, mdp.action_space.n, memory_size=buffer_size, state_dtype=mdp.observation_space.dtype
+        )
         self.global_replay_buffer = EpisodeBuffer(
-            self.observation_space, mdp.action_space.n, memory_size=buffer_size * 10
+            self.observation_space,
+            mdp.action_space.n,
+            memory_size=buffer_size * 10,
+            state_dtype=mdp.observation_space.dtype,
         )
         self.batch_size = batch_size
         self.optimizer = (
