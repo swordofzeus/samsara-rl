@@ -124,7 +124,6 @@ class AlphaZero(Agent):
         value_targets = value_targets.to(network_dtype)
         policy_prediction, value_prediction = self.value_policy_network(states)
 
-        # value_targets = normalize(action_values=value_targets, scale=2, shift=-1)
         policy_targets = actions / actions.sum(dim=1, keepdim=True)
 
         value_head_loss = self.value_loss(value_prediction.squeeze(-1), value_targets)
